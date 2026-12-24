@@ -144,7 +144,7 @@ fun SplashScreen(
             ) {
                 AsyncImage(
                     model = R.drawable.digichat_app_icon,
-                    contentDescription = "DigiChat app icon",
+                    contentDescription = "BaatChit app icon",
                     placeholder = splashPreviewPainter,
                     error = splashPreviewPainter,
                     contentScale = ContentScale.Crop,
@@ -153,7 +153,7 @@ fun SplashScreen(
             }
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = "DigiChat",
+                text = "BaatChit",
                 style = MaterialTheme.typography.displayLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -188,7 +188,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             ),
             OnboardingPage(
                 title = "End-to-end verified by keys, not phone numbers.",
-                body = "Generate a random DigiChat ID and device key pair with zero phone number, email, or account. Verify peers via QR safety numbers.",
+                body = "Generate a random BaatChit ID and device key pair with strong encryption. Verify peers via QR safety numbers.",
                 badge = "ZERO ACCOUNTS",
                 icon = Icons.Rounded.Key,
                 disclosure = "Direct P2P may expose IP addresses to peers unless Force TURN Relay is enabled."
@@ -221,7 +221,7 @@ fun OnboardingScreen(onFinish: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "DigiChat",
+                text = "BaatChit",
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -538,7 +538,7 @@ fun CreateIdentityScreen(
                 } else {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generate Keys & Unlock DigiChat")
+                    Text("Generate Keys & Unlock BaatChit")
                 }
             }
         }
@@ -593,7 +593,7 @@ fun AppLockOverlay(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "DigiChat Locked",
+                text = "BaatChit Locked",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )

@@ -181,7 +181,7 @@ class DigiChatRepository @Inject constructor(
         trustState: String
     ): ContactEntity {
         val normalizedId = peerId.trim().uppercase()
-        require(PayloadValidator.isValidUserId(normalizedId)) { "Invalid DigiChat ID format" }
+        require(PayloadValidator.isValidUserId(normalizedId)) { "Invalid BaatChit ID format" }
         val cleanName = PayloadValidator.sanitizeDisplayName(displayName)
         val validKeySpki = if (publicKeySpki.isNotBlank()) {
             CryptoEngine.decodePublicKey(publicKeySpki) // Validate valid EC SPKI key

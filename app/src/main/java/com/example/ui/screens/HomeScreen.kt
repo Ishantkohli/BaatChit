@@ -156,7 +156,7 @@ fun HomeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = when (selectedTab) {
-                                    0 -> "DigiChat"
+                                    0 -> "BaatChit"
                                     1 -> "Calls"
                                     else -> "Privacy & Hub"
                                 },
@@ -473,7 +473,7 @@ fun HomeScreen(
                                 SettingsRow(Icons.Rounded.Schedule, "Storage Management", "DB size, retention & cache cleanup", onClick = onOpenStorageSettings)
                                 SettingsRow(Icons.Rounded.Settings, "Appearance Settings", "Adaptive Light/Dark, AMOLED & glass", onClick = onOpenAppearanceSettings)
                                 SettingsRow(Icons.Rounded.QrCodeScanner, "Network & Connection", "Ktor WSS URL, STUN/TURN & diagnostics", onClick = onOpenNetworkSettings)
-                                SettingsRow(Icons.Rounded.PersonAdd, "About DigiChat", "Architecture, zero-storage policy & limits", onClick = onOpenAbout)
+                                SettingsRow(Icons.Rounded.PersonAdd, "About BaatChit", "Updates, architecture & privacy", onClick = onOpenAbout)
                             }
                         }
                     }
@@ -633,7 +633,7 @@ private fun EmptyChatsState(onOpenAddContact: () -> Unit, onOpenQrScanner: () ->
         Text("Your encrypted vault is ready", style = MaterialTheme.typography.titleLarge)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            "Connect directly using a DigiChat ID, invitation link, or QR code.",
+            "Connect directly using a BaatChit ID, invitation link, or QR code.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

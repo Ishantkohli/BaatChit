@@ -11,6 +11,13 @@ sealed interface DigiChatRoute {
     @Serializable data object CreateIdentity : DigiChatRoute
     @Serializable data object Home : DigiChatRoute
     @Serializable data class Conversation(val peerId: String) : DigiChatRoute
+    @Serializable data class CloudConversationRoute(
+        val conversationId: String,
+        val peerUid: String,
+        val peerName: String,
+        val peerPublicKeySpki: String = "",
+        val retentionDays: Int = 30
+    ) : DigiChatRoute
     @Serializable data class VoiceCall(val peerId: String, val isIncoming: Boolean = false) : DigiChatRoute
     @Serializable data class IncomingCall(val peerId: String) : DigiChatRoute
     @Serializable data object AddContact : DigiChatRoute
@@ -22,6 +29,7 @@ sealed interface DigiChatRoute {
     @Serializable data object SecuritySettings : DigiChatRoute
     @Serializable data object StorageManagement : DigiChatRoute
     @Serializable data object AppearanceSettings : DigiChatRoute
+    @Serializable data object ProfileCustomization : DigiChatRoute
     @Serializable data object NetworkSettings : DigiChatRoute
     @Serializable data object About : DigiChatRoute
 }

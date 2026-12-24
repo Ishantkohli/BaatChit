@@ -1,0 +1,96 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's private BaatChit profile record scoped to their Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID owning this profile." },
+        "baatChitId": { "type": "string", "description": "User's shareable BaatChit ID (DG-XXXX-XXXX-XXXX-XXXX)." },
+        "displayName": { "type": "string", "description": "Display name shown in conversations." },
+        "publicKeySpki": { "type": "string", "description": "Base64 EC P-256 SPKI public key." },
+        "keyFingerprint": { "type": "string", "description": "SHA-256 fingerprint of the public key." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "baatChitId", "displayName", "publicKeySpki", "keyFingerprint", "createdAt", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Public exact-lookup directory mapping a shareable BaatChit ID to a UID and public key (no email/PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "baatChitId": { "type": "string", "description": "Shareable BaatChit ID matching the document ID." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "publicKeySpki": { "type": "string", "description": "Base64 EC P-256 SPKI public key." },
+        "keyFingerprint": { "type": "string", "description": "SHA-256 key fingerprint." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["uid", "baatChitId", "displayName", "publicKeySpki", "keyFingerprint", "updatedAt"]
+    },
+    "CloudConversation": {
+      "title": "CloudConversation",
+      "description": "Shared 1:1 encrypted conversation metadata including the mutual auto-delete retention period.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Exactly two Firebase Auth UIDs belonging to this conversation." },
+        "memberNames": { "type": "object", "description": "Map of UID to display name for both participants." },
+        "retentionDays": { "type": "integer", "enum": [15, 30, 45, 60], "description": "Message auto-delete retention period in days." },
+        "retentionUpdatedByUid": { "type": "string", "description": "UID of the user who last set or updated the retention period." },
+        "retentionUpdatedByName": { "type": "string", "description": "Display name of the user who last set or updated the retention period." },
+        "retentionUpdatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when retention period was last updated." },
+        "lastMessagePreview": { "type": "string", "description": "Short preview label or ciphertext summary." },
+        "lastMessageType": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "VIDEO", "DOCUMENT", "SYSTEM"] },
+        "lastMessageAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest message." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Latest update server timestamp." }
+      },
+      "required": ["memberUids", "retentionDays", "retentionUpdatedByUid", "retentionUpdatedByName", "retentionUpdatedAt", "lastMessagePreview", "lastMessageType", "createdAt", "updatedAt"]
+    },
+    "CloudMessage": {
+      "title": "CloudMessage",
+      "description": "Relayed message with encrypted payload and individual auto-delete timer started when sent.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Denormalized array of the two conversation participant UIDs." },
+        "senderUid": { "type": "string", "description": "Firebase Auth UID of the message sender." },
+        "senderName": { "type": "string", "description": "Display name of the sender." },
+        "recipientUid": { "type": "string", "description": "Firebase Auth UID of the recipient." },
+        "type": { "type": "string", "enum": ["TEXT", "VOICE", "IMAGE", "VIDEO", "DOCUMENT", "SYSTEM"] },
+        "encryptedBody": { "type": "string", "description": "Base64 AES-256-GCM ciphertext for user messages or short notice for SYSTEM messages." },
+        "bodyIv": { "type": "string", "description": "Base64 GCM nonce/IV when encrypted." },
+        "encrypted": { "type": "boolean", "description": "Whether encryptedBody is AES-256-GCM ciphertext." },
+        "retentionDays": { "type": "integer", "enum": [15, 30, 45, 60] },
+        "sentAtMs": { "type": "integer", "description": "Epoch milliseconds when the message was sent (starts individual timer)." },
+        "expiresAtMs": { "type": "integer", "description": "Epoch milliseconds when the message auto-deletes." },
+        "status": { "type": "string", "enum": ["SENT", "DELIVERED", "READ"] },
+        "replyToId": { "type": "string", "description": "Optional replied message ID." },
+        "replyPreview": { "type": "string", "description": "Optional short reply preview." },
+        "edited": { "type": "boolean" },
+        "deletedForAll": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Latest update server timestamp." }
+      },
+      "required": ["memberUids", "senderUid", "senderName", "recipientUid", "type", "encryptedBody", "bodyIv", "encrypted", "retentionDays", "sentAtMs", "expiresAtMs", "status", "edited", "deletedForAll", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user identity record isolated per authenticated UID."
+    },
+    "/baatchit_ids/{baatChitId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Exact-lookup public directory for finding peers by BaatChit ID without exposing email or allowing listing."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/CloudConversation" },
+      "description": "Shared 1:1 conversation metadata and mutual retention timer."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudMessage" },
+      "description": "Messages belonging to a 1:1 conversation with individual expiry timers."
+    }
+  }
+}

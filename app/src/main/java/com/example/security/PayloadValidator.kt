@@ -41,7 +41,7 @@ object PayloadValidator {
     }
 
     fun sanitizeDisplayName(name: String): String =
-        name.trim().filter { !it.isISOControl() }.take(MAX_DISPLAY_NAME_LENGTH).ifEmpty { "DigiChat User" }
+        name.trim().filter { !it.isISOControl() }.take(MAX_DISPLAY_NAME_LENGTH).ifEmpty { "BaatChit User" }
 
     fun isValidTextPayload(text: String): Boolean =
         text.toByteArray(Charsets.UTF_8).size <= MAX_TEXT_MESSAGE_BYTES

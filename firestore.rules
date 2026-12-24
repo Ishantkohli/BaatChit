@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBaatChitId(id) {
+      return id is string && id.matches('^DG-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$');
+    }
+
+    function isValidRetention(days) {
+      return days is int && (days == 15 || days == 30 || days == 45 || days == 60);
+    }
+
+    function isValidMsgType(t) {
+      return t is string && (t == 'TEXT' || t == 'VOICE' || t == 'IMAGE' || t == 'VIDEO' || t == 'DOCUMENT' || t == 'SYSTEM' || t == 'INTERACTION');
+    }
+
+    function isValidStatus(s) {
+      return s is string && (s == 'SENT' || s == 'DELIVERED' || s == 'READ');
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        isValidBaatChitId(data.baatChitId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48 &&
+        data.publicKeySpki is string && data.publicKeySpki.size() <= 512 &&
+        data.keyFingerprint is string && data.keyFingerprint.size() <= 128 &&
+        (!('mood' in data) || (data.mood is string && data.mood.size() <= 40)) &&
+        (!('ringStyle' in data) || (data.ringStyle is string && data.ringStyle.size() <= 40)) &&
+        (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 40)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 160)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDirectoryEntry(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        isValidBaatChitId(data.baatChitId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48 &&
+        data.publicKeySpki is string && data.publicKeySpki.size() <= 512 &&
+        data.keyFingerprint is string && data.keyFingerprint.size() <= 128 &&
+        (!('mood' in data) || (data.mood is string && data.mood.size() <= 40)) &&
+        (!('ringStyle' in data) || (data.ringStyle is string && data.ringStyle.size() <= 40)) &&
+        (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 40)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 160)) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConversation(data) {
+      return data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+        data.memberUids[0] is string &&
+        (data.memberUids.size() == 1 || (data.memberUids[1] is string && data.memberUids[0] != data.memberUids[1])) &&
+        (!('memberNames' in data) || data.memberNames is map) &&
+        (!('memberPublicKeys' in data) || data.memberPublicKeys is map) &&
+        isValidRetention(data.retentionDays) &&
+        data.retentionUpdatedByUid is string && data.retentionUpdatedByUid.size() >= 1 && data.retentionUpdatedByUid.size() <= 128 &&
+        data.retentionUpdatedByName is string && data.retentionUpdatedByName.size() >= 1 && data.retentionUpdatedByName.size() <= 48 &&
+        data.retentionUpdatedAt is timestamp && data.retentionUpdatedAt <= request.time &&
+        data.lastMessagePreview is string && data.lastMessagePreview.size() <= 160 &&
+        isValidMsgType(data.lastMessageType) &&
+        (!('lastMessageAt' in data) || (data.lastMessageAt is timestamp && data.lastMessageAt <= request.time)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+        data.memberUids[0] is string &&
+        data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 48 &&
+        data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128 &&
+        data.senderUid in data.memberUids &&
+        data.recipientUid in data.memberUids &&
+        isValidMsgType(data.type) &&
+        data.encryptedBody is string && data.encryptedBody.size() >= 1 && data.encryptedBody.size() <= 16384 &&
+        data.bodyIv is string && data.bodyIv.size() <= 64 &&
+        data.encrypted is bool &&
+        isValidRetention(data.retentionDays) &&
+        data.sentAtMs is int && data.sentAtMs > 0 &&
+        data.expiresAtMs is int && data.expiresAtMs >= data.sentAtMs &&
+        isValidStatus(data.status) &&
+        (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128)) &&
+        (!('replyPreview' in data) || (data.replyPreview is string && data.replyPreview.size() <= 120)) &&
+        (!('reactions' in data) || data.reactions is map) &&
+        data.edited is bool &&
+        data.deletedForAll is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().keys().hasAll(['uid', 'baatChitId', 'displayName', 'publicKeySpki', 'keyFingerprint', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'baatChitId', 'displayName', 'publicKeySpki', 'keyFingerprint', 'mood', 'ringStyle', 'avatarPreset', 'bio', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['baatChitId', 'displayName', 'publicKeySpki', 'keyFingerprint', 'mood', 'ringStyle', 'avatarPreset', 'bio', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /baatchit_ids/{baatChitId} {
+      allow get: if isSignedIn() && isValidBaatChitId(baatChitId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidBaatChitId(baatChitId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().baatChitId == baatChitId &&
+        incoming().keys().hasAll(['uid', 'baatChitId', 'displayName', 'publicKeySpki', 'keyFingerprint', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'baatChitId', 'displayName', 'publicKeySpki', 'keyFingerprint', 'mood', 'ringStyle', 'avatarPreset', 'bio', 'updatedAt']) &&
+        isValidDirectoryEntry(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidBaatChitId(baatChitId) &&
+        isValidDirectoryEntry(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == existing().uid &&
+        incoming().baatChitId == existing().baatChitId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'publicKeySpki', 'keyFingerprint', 'mood', 'ringStyle', 'avatarPreset', 'bio', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidBaatChitId(baatChitId) && existing().uid == request.auth.uid;
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+        isValidId(conversationId) &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().retentionUpdatedByUid == request.auth.uid &&
+        incoming().keys().hasAll(['memberUids', 'retentionDays', 'retentionUpdatedByUid', 'retentionUpdatedByName', 'retentionUpdatedAt', 'lastMessagePreview', 'lastMessageType', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['memberUids', 'memberNames', 'memberPublicKeys', 'retentionDays', 'retentionUpdatedByUid', 'retentionUpdatedByName', 'retentionUpdatedAt', 'lastMessagePreview', 'lastMessageType', 'lastMessageAt', 'createdAt', 'updatedAt']) &&
+        isValidConversation(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(conversationId) &&
+        isValidConversation(incoming()) &&
+        request.auth.uid in existing().memberUids &&
+        incoming().memberUids == existing().memberUids &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberNames', 'memberPublicKeys', 'retentionDays', 'retentionUpdatedByUid', 'retentionUpdatedByName', 'retentionUpdatedAt', 'lastMessagePreview', 'lastMessageType', 'lastMessageAt', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(conversationId) && request.auth.uid in existing().memberUids;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().keys().hasAll(['memberUids', 'senderUid', 'senderName', 'recipientUid', 'type', 'encryptedBody', 'bodyIv', 'encrypted', 'retentionDays', 'sentAtMs', 'expiresAtMs', 'status', 'edited', 'deletedForAll', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['memberUids', 'senderUid', 'senderName', 'recipientUid', 'type', 'encryptedBody', 'bodyIv', 'encrypted', 'retentionDays', 'sentAtMs', 'expiresAtMs', 'status', 'replyToId', 'replyPreview', 'reactions', 'edited', 'deletedForAll', 'createdAt', 'updatedAt']) &&
+          isValidMessage(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidMessage(incoming()) &&
+          request.auth.uid in existing().memberUids &&
+          incoming().memberUids == existing().memberUids &&
+          incoming().senderUid == existing().senderUid &&
+          incoming().recipientUid == existing().recipientUid &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']) ||
+            (request.auth.uid == existing().senderUid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['encryptedBody', 'bodyIv', 'encrypted', 'edited', 'deletedForAll', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          request.auth.uid in existing().memberUids;
+      }
+    }
+  }
+}

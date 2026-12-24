@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -102,8 +104,8 @@ fun PrivacyDashboardScreen(
                 )
                 PostureCheckRow("Android Cloud Backup Disabled", true)
                 PostureCheckRow("Device-Transfer Backup Excluded", true)
-                PostureCheckRow("App Lock PIN Active", identity != null)
-                PostureCheckRow("Screenshot Restriction (FLAG_SECURE)", preferences.screenshotBlocked)
+                PostureCheckRow("App Lock PIN Active", preferences.cloudPinHash.isNotBlank() || identity != null)
+                PostureCheckRow("Screenshot Restriction (Always ON)", true)
                 PostureCheckRow("Hidden Notification Previews", preferences.hideNotificationPreviews)
                 PostureCheckRow("Force TURN Relay (IP Privacy)", preferences.forceTurnRelay)
                 if (pendingOfflineCount > 0) {
@@ -184,6 +186,7 @@ fun SecuritySettingsScreen(
 ) {
     val ext = LocalDigiChatColors.current
     var showPinDialog by remember { mutableStateOf(false) }
+    var showAutoLockDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showWipeDialog by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
@@ -212,43 +215,43 @@ fun SecuritySettingsScreen(
                 SettingsRow(
                     icon = Icons.Rounded.Password,
                     title = "Change App Lock PIN",
-                    subtitle = "Salted PBKDF2-HMAC-SHA256 (120k iterations)",
+                    subtitle = if (preferences.cloudPinHash.isNotBlank() || identity != null) {
+                        "Active · protects auto-lock, chat lock & Emergency Lock"
+                    } else {
+                        "Salted PBKDF2-HMAC-SHA256 (120k iterations)"
+                    },
                     onClick = { showPinDialog = true }
                 )
+                val bioChecked = if (identity != null) identity.biometricEnabled else preferences.cloudBiometricEnabled
                 SettingsRow(
                     icon = Icons.Rounded.Fingerprint,
                     title = "Biometric unlock",
-                    subtitle = "Allow fingerprint or face alongside PIN",
-                    trailing = { Switch(checked = identity?.biometricEnabled == true, onCheckedChange = onSetBiometric) }
+                    subtitle = if (bioChecked) "ON · Fingerprint or face alongside PIN" else "OFF · Tap to enable fingerprint or face",
+                    onClick = { onSetBiometric(!bioChecked) },
+                    trailing = {
+                        Switch(
+                            checked = bioChecked,
+                            onCheckedChange = onSetBiometric,
+                            modifier = Modifier.testTag("settings_biometric_switch")
+                        )
+                    }
                 )
+                val activeAutoLock = identity?.autoLockSeconds ?: preferences.autoLockSeconds
                 SettingsRow(
                     icon = Icons.Rounded.Timer,
                     title = "Auto-lock timeout",
-                    subtitle = when (identity?.autoLockSeconds ?: 60) {
-                        0 -> "Immediately when backgrounded"
+                    subtitle = when (activeAutoLock) {
+                        0 -> "Immediately when closing or backgrounding app"
                         30 -> "After 30 seconds"
                         300 -> "After 5 minutes"
                         else -> "After 1 minute"
                     },
-                    onClick = {
-                        val next = when (identity?.autoLockSeconds ?: 60) {
-                            0 -> 30
-                            30 -> 60
-                            60 -> 300
-                            else -> 0
-                        }
-                        onSetAutoLockSeconds(next)
-                    }
+                    onClick = { showAutoLockDialog = true },
+                    modifier = Modifier.testTag("settings_autolock_row")
                 )
             }
 
             GlassCard {
-                SettingsRow(
-                    icon = Icons.Rounded.Screenshot,
-                    title = "Block screenshots & recording",
-                    subtitle = "Applies FLAG_SECURE (also blanks screen-sharing & emulators)",
-                    trailing = { Switch(checked = preferences.screenshotBlocked, onCheckedChange = onSetScreenshotBlocked) }
-                )
                 SettingsRow(
                     icon = Icons.Rounded.Lock,
                     title = "Hide content in Recent Apps",
@@ -316,6 +319,48 @@ fun SecuritySettingsScreen(
         )
     }
 
+    if (showAutoLockDialog) {
+        val currentTimeout = identity?.autoLockSeconds ?: preferences.autoLockSeconds
+        val timeoutOptions = listOf(
+            0 to "Immediately when closing or backgrounding app",
+            30 to "After 30 seconds",
+            60 to "After 1 minute",
+            300 to "After 5 minutes"
+        )
+        AlertDialog(
+            onDismissRequest = { showAutoLockDialog = false },
+            title = { Text("Auto-lock Timeout") },
+            text = {
+                Column {
+                    timeoutOptions.forEach { (sec, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSetAutoLockSeconds(sec)
+                                    showAutoLockDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = currentTimeout == sec,
+                                onClick = {
+                                    onSetAutoLockSeconds(sec)
+                                    showAutoLockDialog = false
+                                }
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAutoLockDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
     if (showBackupDialog) {
         AlertDialog(
             onDismissRequest = { showBackupDialog = false },
@@ -342,8 +387,8 @@ fun SecuritySettingsScreen(
     if (showWipeDialog) {
         AlertDialog(
             onDismissRequest = { showWipeDialog = false },
-            title = { Text("Wipe DigiChat Permanently?") },
-            text = { Text("This deletes your Android Keystore master key, identity, contacts, messages, call logs, and encrypted media. Because DigiChat has zero cloud backups, recovery is impossible.") },
+            title = { Text("Wipe BaatChit Permanently?") },
+            text = { Text("This deletes your Android Keystore master key, identity, contacts, messages, call logs, and encrypted media. Because BaatChit has zero local backups, recovery is impossible.") },
             confirmButton = {
                 Button(
                     onClick = { showWipeDialog = false; onWipeAll() },

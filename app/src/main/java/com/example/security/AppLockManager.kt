@@ -94,7 +94,7 @@ class AppLockManager @Inject constructor(
 
     fun promptBiometric(
         activity: FragmentActivity,
-        title: String = "Unlock DigiChat",
+        title: String = "Unlock BaatChit",
         subtitle: String = "Verify your identity to access encrypted chats",
         negativeText: String = "Use PIN",
         onSuccess: () -> Unit,

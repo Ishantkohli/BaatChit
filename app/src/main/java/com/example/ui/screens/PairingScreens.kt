@@ -110,12 +110,12 @@ fun AddContactScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             GlassCard {
-                Text("Add by DigiChat ID", style = MaterialTheme.typography.titleMedium)
+                Text("Add by BaatChit ID", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = peerId,
                     onValueChange = { peerId = it.uppercase(); onClearFeedback() },
-                    label = { Text("DigiChat ID") },
+                    label = { Text("BaatChit ID") },
                     placeholder = { Text("DG-XXXX-XXXX-XXXX-XXXX") },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -189,7 +189,7 @@ fun AddContactScreen(
                     OutlinedButton(
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("DigiChat ID", myUserId))
+                            cm.setPrimaryClip(ClipData.newPlainText("BaatChit ID", myUserId))
                         },
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
@@ -204,7 +204,7 @@ fun AddContactScreen(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, link)
                             }
-                            context.startActivity(Intent.createChooser(share, "Share DigiChat invite"))
+                            context.startActivity(Intent.createChooser(share, "Share BaatChit invite"))
                         },
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
@@ -291,7 +291,7 @@ fun QrScannerScreen(
                             ) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "My DigiChat QR invitation code",
+                                    contentDescription = "My BaatChit QR invitation code",
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -356,7 +356,7 @@ fun QrScannerScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(14.dp))
-                    Text("Point at a peer's DigiChat QR code to import and verify their identity key.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Point at a peer's BaatChit QR code to import and verify their identity key.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -391,7 +391,7 @@ fun UserProfileScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val name = if (isSelf) selfIdentity?.displayName ?: "DigiChat User" else peerContact.displayName
+            val name = if (isSelf) selfIdentity?.displayName ?: "BaatChit User" else peerContact.displayName
             val userId = if (isSelf) selfIdentity?.userId ?: "" else peerContact.peerId
             val fingerprint = if (isSelf) selfIdentity?.keyFingerprint ?: "" else peerContact.keyFingerprint
 
@@ -404,12 +404,12 @@ fun UserProfileScreen(
             )
 
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("DigiChat ID", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("BaatChit ID", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(userId, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                     OutlinedButton(onClick = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cm.setPrimaryClip(ClipData.newPlainText("DigiChat ID", userId))
+                        cm.setPrimaryClip(ClipData.newPlainText("BaatChit ID", userId))
                     }) { Text("Copy") }
                 }
                 Spacer(modifier = Modifier.height(10.dp))

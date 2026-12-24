@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
@@ -137,8 +138,36 @@ fun AppearanceSettingsScreen(
     preferences: AppPreferences,
     onBack: () -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
-    onToggleGlass: (Boolean) -> Unit
+    onToggleGlass: (Boolean) -> Unit,
+    onToggleReducedMotion: (Boolean) -> Unit = {},
+    onToggleAdaptiveColors: (Boolean) -> Unit = {},
+    onToggleBestAudio: (Boolean) -> Unit = {},
+    onToggleAntiSpam: (Boolean) -> Unit = {},
+    onSetNotificationSound: (uri: String, title: String) -> Unit = { _, _ -> },
+    onOpenProfileCustomization: () -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ringtoneLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val uri: android.net.Uri? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                result.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            }
+            if (uri != null) {
+                val title = runCatching {
+                    android.media.RingtoneManager.getRingtone(context, uri)?.getTitle(context)
+                }.getOrNull() ?: "Custom Sound"
+                onSetNotificationSound(uri.toString(), title)
+            } else {
+                onSetNotificationSound("", "Silent")
+            }
+        }
+    }
+
     val options = listOf(
         Triple(ThemeMode.SYSTEM_ADAPTIVE, "Adaptive System (Default)", "Crisp Light/Slate by day · Deep Graphite/Ice-Blue at night"),
         Triple(ThemeMode.LIGHT, "Crisp Light", "Alabaster canvas with cool slate accents"),
@@ -153,7 +182,7 @@ fun AppearanceSettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        DigiChatTopBar(title = "Appearance", subtitle = "Themes & Liquid Glass surfaces", onBack = onBack)
+        DigiChatTopBar(title = "Appearance & Sounds", subtitle = "Liquid Glass, icons, audio & motion", onBack = onBack)
 
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -181,14 +210,56 @@ fun AppearanceSettingsScreen(
             GlassCard {
                 SettingsRow(
                     icon = Icons.Rounded.BlurOn,
-                    title = "Subtle Liquid Glass chrome",
-                    subtitle = "Lightweight translucent surfaces with hairline borders",
+                    title = "Liquid Glass chrome",
+                    subtitle = "Translucent nav bars, frosted panels & floating menus",
                     trailing = { Switch(checked = preferences.glassEffectsEnabled, onCheckedChange = onToggleGlass) }
                 )
                 SettingsRow(
                     icon = Icons.Rounded.Palette,
-                    title = "Bundled typography",
-                    subtitle = "Space Grotesk · Plus Jakarta Sans · JetBrains Mono (offline)"
+                    title = "Adaptive Chat Colours",
+                    subtitle = "Complementary bubble hues derived per contact",
+                    trailing = { Switch(checked = preferences.adaptiveChatColors, onCheckedChange = onToggleAdaptiveColors) }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Speed,
+                    title = "Reduced Motion Mode",
+                    subtitle = "Lightweight animations for low-end devices & accessibility",
+                    trailing = { Switch(checked = preferences.reducedMotionEnabled, onCheckedChange = onToggleReducedMotion) }
+                )
+            }
+
+            GlassCard {
+                SettingsRow(
+                    icon = Icons.Rounded.Sync,
+                    title = "Custom Notification Sound",
+                    subtitle = "Selected: ${preferences.notificationSoundTitle}",
+                    onClick = {
+                        val intent = android.content.Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_NOTIFICATION)
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose BaatChit Alert Sound")
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                        }
+                        runCatching { ringtoneLauncher.launch(intent) }
+                    }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Palette,
+                    title = "HD Opus Voice Calling (96 kbps)",
+                    subtitle = "Best audio quality with FEC packet-loss recovery",
+                    trailing = { Switch(checked = preferences.bestAudioQualityCalls, onCheckedChange = onToggleBestAudio) }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.BlurOn,
+                    title = "Anti-Spam Protection",
+                    subtitle = "Blocks rapid duplicate bursts & message flooding",
+                    trailing = { Switch(checked = preferences.antiSpamEnabled, onCheckedChange = onToggleAntiSpam) }
+                )
+                SettingsRow(
+                    icon = Icons.Rounded.Palette,
+                    title = "Custom App Icons & Profile Rings",
+                    subtitle = "Choose launcher icon, mood & animated avatar frame",
+                    onClick = onOpenProfileCustomization
                 )
             }
         }
@@ -321,7 +392,19 @@ fun NetworkSettingsScreen(
 }
 
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(
+    preferences: AppPreferences = AppPreferences(),
+    latestRelease: com.example.data.remote.GitHubReleaseInfo? = null,
+    isCheckingUpdate: Boolean = false,
+    updateStatus: String? = null,
+    onSetAutoCheck: (Boolean) -> Unit = {},
+    onCheckUpdates: (String) -> Unit = {},
+    onBack: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val ext = LocalDigiChatColors.current
+    val defaultRepo = com.example.data.remote.GitHubUpdateChecker.DEFAULT_GITHUB_REPO_SLUG
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -329,30 +412,100 @@ fun AboutScreen(onBack: () -> Unit) {
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        DigiChatTopBar(title = "About DigiChat", subtitle = "Version 1.0 · Privacy-first P2P", onBack = onBack)
+        DigiChatTopBar(
+            title = "About BaatChit",
+            subtitle = "v${com.example.BuildConfig.VERSION_NAME} · Updates & Info",
+            onBack = onBack
+        )
 
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Official GitHub Releases Update Checker (locked to default repo)
             GlassCard {
-                Text("Strict No-Server-Storage Policy", style = MaterialTheme.typography.titleMedium)
+                Text("App Updates", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "DigiChat never stores chat messages, encrypted payloads, images, videos, voice notes, documents, call logs, contacts, private keys, or cloud backups on backend servers. All user data resides inside your device's SQLCipher AES-256 database.",
+                    "BaatChit automatically checks the official release channel so you never miss an update.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                SettingsRow(
+                    icon = Icons.Rounded.Sync,
+                    title = "Auto-check on launch",
+                    subtitle = "Checks for new BaatChit releases automatically",
+                    trailing = {
+                        Switch(
+                            checked = preferences.autoCheckUpdates,
+                            onCheckedChange = onSetAutoCheck
+                        )
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { onCheckUpdates(defaultRepo) },
+                    enabled = !isCheckingUpdate,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("check_updates_button")
+                ) {
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.padding(2.dp)
+                        )
+                    } else {
+                        Text("Check for Updates")
+                    }
+                }
+                if (updateStatus != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        updateStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (latestRelease?.isNewer == true) ext.verified else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (latestRelease != null && latestRelease.isNewer) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        "Latest: ${latestRelease.title} (${latestRelease.tagName})",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    if (latestRelease.releaseNotes.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            latestRelease.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            val target = latestRelease.apkDownloadUrl ?: latestRelease.htmlUrl
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(target)
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("download_update_button")
+                    ) {
+                        Text(if (latestRelease.apkDownloadUrl != null) "Download APK from GitHub" else "Open Release Page")
+                    }
+                }
             }
+
             GlassCard {
-                Text("Known Security Limitations", style = MaterialTheme.typography.titleMedium)
+                Text("BaatChit Messaging & Privacy", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "• No app can claim to be 100% unhackable; security follows OWASP MASVS practices.\n" +
-                        "• Offline messages stay queued on the sender's device until both peers are online simultaneously.\n" +
-                        "• Without third-party push servers (intentionally omitted), force-stopped devices cannot receive background incoming calls.\n" +
-                        "• Screenshot blocking, remote delete, and disappearing timers are best-effort and cannot prevent recipients from independently copying content.\n" +
-                        "• Always verify peer safety numbers out-of-band to defend against signaling MITM attacks.",
+                    "BaatChit encrypts messages on-device using EC P-256 + AES-256-GCM before relaying through Firebase Firestore. Every conversation has a mutual auto-delete timer (15, 30, 45, or 60 days) starting from the moment each message is sent.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -361,7 +514,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 Text("Core Open-Source Stack", style = MaterialTheme.typography.titleMedium)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Kotlin · Jetpack Compose · Material 3 · Hilt · Room · SQLCipher · Android Keystore · WebRTC (DTLS-SRTP/Opus) · Ktor WSS Signaling · Coturn TURN · CameraX · ZXing",
+                    "Kotlin · Jetpack Compose · Material 3 · Hilt · Room · SQLCipher · Android Keystore · Firebase Auth & Firestore · WebRTC (DTLS-SRTP/Opus) · CameraX · ZXing · OkHttp",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

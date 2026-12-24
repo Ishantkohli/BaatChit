@@ -4,18 +4,21 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppPreferences
+import com.example.data.local.AppPreferencesStore
 import com.example.data.local.LocalIdentityEntity
 import com.example.data.repository.DigiChatRepository
 import com.example.network.SignalingClient
 import com.example.network.SignalingState
 import com.example.network.WebRtcManager
 import com.example.security.AppLockManager
+import com.example.security.CryptoEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -23,6 +26,7 @@ import javax.inject.Inject
 @HiltViewModel
 class AppStateViewModel @Inject constructor(
     private val repository: DigiChatRepository,
+    private val preferencesStore: AppPreferencesStore,
     val appLockManager: AppLockManager,
     private val signalingClient: SignalingClient,
     private val webRtcManager: WebRtcManager
@@ -43,17 +47,21 @@ class AppStateViewModel @Inject constructor(
     private val _isInitialized = MutableStateFlow(false)
     val isInitialized: StateFlow<Boolean> = _isInitialized.asStateFlow()
 
+    private val _preferencesLoaded = MutableStateFlow(false)
+    val preferencesLoaded: StateFlow<Boolean> = _preferencesLoaded.asStateFlow()
+
     private val _pinError = MutableStateFlow<String?>(null)
     val pinError: StateFlow<String?> = _pinError.asStateFlow()
 
     init {
         viewModelScope.launch {
+            val prefs = preferencesStore.preferences.first()
+            _preferencesLoaded.value = true
             val id = repository.getIdentity()
             if (id != null && id.onboardingComplete) {
                 // Enforce lock on cold start since user chose mandatory PIN/biometric protection
                 appLockManager.lockNow()
                 repository.purgeExpiredMessages()
-                val prefs = repository.getPreferencesSnapshot()
                 if (prefs.autoDeleteDays > 0) {
                     repository.applyAutoDeleteRetention(prefs.autoDeleteDays)
                 }
@@ -74,6 +82,8 @@ class AppStateViewModel @Inject constructor(
     }
 
     fun onAppBackgrounded() {
+        val now = System.currentTimeMillis()
+        viewModelScope.launch { preferencesStore.setLastBackgroundedMs(now) }
         if (identity.value != null) {
             appLockManager.onAppBackgrounded()
         }
@@ -81,10 +91,40 @@ class AppStateViewModel @Inject constructor(
 
     fun onAppResumed() {
         val id = identity.value
+        val activeTimeout = id?.autoLockSeconds ?: preferences.value.autoLockSeconds
         appLockManager.onAppResumed(
             hasPinConfigured = id != null && id.pinHashBase64.isNotEmpty(),
-            autoLockSeconds = id?.autoLockSeconds ?: 60
+            autoLockSeconds = activeTimeout
         )
+    }
+
+    fun saveInitialCloudLock(
+        pin: String,
+        biometricEnabled: Boolean,
+        autoLockSeconds: Int,
+        onComplete: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val salt = CryptoEngine.generateRandomBytes(16)
+            val hash = CryptoEngine.hashPin(pin, salt)
+            preferencesStore.setCloudPin(
+                hashHex = CryptoEngine.toHex(hash),
+                saltHex = CryptoEngine.toHex(salt)
+            )
+            hash.fill(0)
+            preferencesStore.setCloudBiometricEnabled(biometricEnabled)
+            preferencesStore.setAutoLockSeconds(autoLockSeconds)
+            preferencesStore.setScreenshotBlocked(true)
+            preferencesStore.setLastBackgroundedMs(0L)
+            runCatching {
+                if (identity.value != null) {
+                    repository.updatePin(pin)
+                    repository.setBiometricEnabled(biometricEnabled)
+                    repository.setAutoLockSeconds(autoLockSeconds)
+                }
+            }
+            onComplete()
+        }
     }
 
     fun verifyAndUnlock(pin: String) {

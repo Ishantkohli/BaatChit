@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">DigiChat</string>
-    <string name="tagline">Private peer-to-peer messaging and voice</string>
+    <string name="app_name">BaatChit</string>
+    <string name="tagline">Encrypted messaging and voice calling</string>
     <string name="notif_channel_calls">Voice Calls</string>
     <string name="notif_channel_calls_desc">Incoming and ongoing encrypted peer-to-peer voice calls</string>
     <string name="notif_channel_messages">Messages</string>

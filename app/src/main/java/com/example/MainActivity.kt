@@ -1,58 +1,107 @@
 package com.example
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.data.local.AppPreferences
+import com.example.data.local.AppPreferencesStore
+import com.example.data.remote.FirestoreRelayRepository
+import com.example.data.remote.GitHubUpdateChecker
+import com.example.data.remote.signOutBaatChit
+import com.example.security.CryptoEngine
+import com.example.security.KeystoreManager
+import com.example.ui.components.BaatChitAnimatedLaunchSplash
+import com.example.ui.components.DynamicNotificationPill
+import com.example.ui.components.PillNotification
 import com.example.ui.navigation.DigiChatRoute
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.AddContactScreen
 import com.example.ui.screens.AppLockOverlay
 import com.example.ui.screens.AppearanceSettingsScreen
 import com.example.ui.screens.ArchivedChatsScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BaatChitCloudConversationScreen
+import com.example.ui.screens.BaatChitCloudHomeScreen
 import com.example.ui.screens.ConversationScreen
 import com.example.ui.screens.CreateIdentityScreen
-import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IncomingCallScreen
 import com.example.ui.screens.MediaDocumentsScreen
 import com.example.ui.screens.NetworkSettingsScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrivacyDashboardScreen
+import com.example.ui.screens.ProfileCustomizationScreen
 import com.example.ui.screens.QrScannerScreen
 import com.example.ui.screens.SecuritySettingsScreen
+import com.example.ui.screens.SetupAppLockScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StorageManagementScreen
 import com.example.ui.screens.UserProfileScreen
 import com.example.ui.screens.VoiceCallingScreen
 import com.example.ui.theme.DigiChatTheme
 import com.example.ui.viewmodel.AppStateViewModel
+import com.example.ui.viewmodel.CloudChatViewModel
+import com.example.ui.viewmodel.CloudUiState
 import com.example.ui.viewmodel.ConversationViewModel
 import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.ui.viewmodel.VoiceCallViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
+
+    @Inject lateinit var relayRepository: FirestoreRelayRepository
+    @Inject lateinit var keystoreManager: KeystoreManager
+    @Inject lateinit var preferencesStore: AppPreferencesStore
+    @Inject lateinit var updateChecker: GitHubUpdateChecker
 
     private var pendingInviteDeepLink: String? = null
 
@@ -68,28 +117,68 @@ class MainActivity : FragmentActivity() {
             val isLocked by appVm.isLocked.collectAsStateWithLifecycle()
             val pinError by appVm.pinError.collectAsStateWithLifecycle()
             val isInitialized by appVm.isInitialized.collectAsStateWithLifecycle()
+            val preferencesLoaded by appVm.preferencesLoaded.collectAsStateWithLifecycle()
 
-            // Reserve FLAG_SECURE strictly for explicit screenshot/recording blocking so screen
-            // mirroring and streaming emulators remain visible by default. Use API 33+
-            // setRecentsScreenshotEnabled for recents thumbnail redaction without blanking display.
-            LaunchedEffect(prefs.screenshotBlocked, prefs.hideInRecents) {
-                if (prefs.screenshotBlocked) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            var showLaunchSplash by remember { mutableStateOf(true) }
+            var emergencyLocked by remember { mutableStateOf(false) }
+            var checkedColdStartLock by remember { mutableStateOf(false) }
+            var cloudPinError by remember { mutableStateOf<String?>(null) }
+            var lastBackgroundedMs by remember { mutableLongStateOf(0L) }
+            var pendingLockedChatNav by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+            var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+            DisposableEffect(Unit) {
+                val listener = FirebaseAuth.AuthStateListener { auth ->
+                    currentUser = auth.currentUser
                 }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                Firebase.auth.addAuthStateListener(listener)
+                onDispose { Firebase.auth.removeAuthStateListener(listener) }
+            }
+
+            // Screenshot & screen-recording restriction is ALWAYS ON by default (removed from settings).
+            LaunchedEffect(prefs.hideInRecents) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     setRecentsScreenshotEnabled(!prefs.hideInRecents)
                 }
             }
 
-            // Auto-lock lifecycle hook
+            // Cold-start auto-lock check (persisted across closing/killing the app)
+            LaunchedEffect(preferencesLoaded, currentUser?.uid) {
+                if (preferencesLoaded && !checkedColdStartLock) {
+                    checkedColdStartLock = true
+                    if (currentUser != null && prefs.cloudPinHash.isNotBlank()) {
+                        val elapsedSec = if (prefs.lastBackgroundedMs > 0L) {
+                            (System.currentTimeMillis() - prefs.lastBackgroundedMs) / 1000L
+                        } else Long.MAX_VALUE
+                        if (prefs.autoLockSeconds == 0 || elapsedSec >= prefs.autoLockSeconds) {
+                            emergencyLocked = true
+                        }
+                    }
+                }
+            }
+
+            // Automatic Application Lock after backgrounding / closing app
             val lifecycleOwner = LocalLifecycleOwner.current
-            DisposableEffect(lifecycleOwner) {
+            DisposableEffect(lifecycleOwner, prefs.autoLockSeconds, prefs.cloudPinHash) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_STOP -> appVm.onAppBackgrounded()
-                        Lifecycle.Event.ON_START -> appVm.onAppResumed()
+                        Lifecycle.Event.ON_STOP -> {
+                            lastBackgroundedMs = System.currentTimeMillis()
+                            appVm.onAppBackgrounded()
+                        }
+                        Lifecycle.Event.ON_START -> {
+                            appVm.onAppResumed()
+                            if (prefs.cloudPinHash.isNotBlank()) {
+                                val bgRef = if (lastBackgroundedMs > 0L) lastBackgroundedMs else prefs.lastBackgroundedMs
+                                if (bgRef > 0L) {
+                                    val elapsedSec = (System.currentTimeMillis() - bgRef) / 1000L
+                                    if (prefs.autoLockSeconds == 0 || elapsedSec >= prefs.autoLockSeconds) {
+                                        emergencyLocked = true
+                                    }
+                                }
+                            }
+                        }
                         else -> Unit
                     }
                 }
@@ -97,20 +186,142 @@ class MainActivity : FragmentActivity() {
                 onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
             }
 
+            val verifyCloudPin: (String) -> Boolean = { entered ->
+                if (prefs.cloudPinHash.isBlank() || prefs.cloudPinSalt.isBlank()) {
+                    true
+                } else {
+                    val saltBytes = hexToBytes(prefs.cloudPinSalt)
+                    val hashBytes = hexToBytes(prefs.cloudPinHash)
+                    CryptoEngine.verifyPin(entered, saltBytes, hashBytes, CryptoEngine.DEFAULT_PBKDF2_ITERATIONS)
+                }
+            }
+
             DigiChatTheme(
                 themeMode = prefs.themeMode,
-                glassEnabled = prefs.glassEffectsEnabled
+                glassEnabled = prefs.glassEffectsEnabled,
+                reducedMotion = prefs.reducedMotionEnabled
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    DigiChatNavGraph(
-                        appVm = appVm,
-                        isInitialized = isInitialized,
-                        hasIdentity = identity != null,
-                        pendingDeepLink = pendingInviteDeepLink,
-                        onDeepLinkConsumed = { pendingInviteDeepLink = null }
-                    )
+                    if (showLaunchSplash) {
+                        BaatChitAnimatedLaunchSplash(onFinished = { showLaunchSplash = false })
+                    } else {
+                        val signedInUser = currentUser
+                        if (signedInUser == null) {
+                            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+                        } else if (!preferencesLoaded) {
+                            BaatChitAnimatedLaunchSplash(onFinished = {})
+                        } else if (prefs.cloudPinHash.isBlank()) {
+                            SetupAppLockScreen(
+                                canUseBiometrics = appVm.canUseBiometrics(),
+                                initialAutoLockSeconds = prefs.autoLockSeconds,
+                                onSaveLock = { pin, bioEnabled, timeoutSec ->
+                                    appVm.saveInitialCloudLock(pin, bioEnabled, timeoutSec)
+                                }
+                            )
+                        } else {
+                            key(signedInUser.uid) {
+                                val appCtx = applicationContext
+                                val fallbackName = signedInUser.displayName?.takeIf { it.isNotBlank() }
+                                    ?: signedInUser.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+                                    ?: signedInUser.phoneNumber?.takeIf { it.isNotBlank() }
+                                    ?: "BaatChit User"
+                                val cloudVm: CloudChatViewModel = viewModel(
+                                    key = signedInUser.uid,
+                                    factory = viewModelFactory {
+                                        initializer {
+                                            CloudChatViewModel(
+                                                appContext = appCtx,
+                                                currentUserId = signedInUser.uid,
+                                                currentUserDisplayName = fallbackName,
+                                                relayRepository = relayRepository,
+                                                keystoreManager = keystoreManager,
+                                                preferencesStore = preferencesStore,
+                                                updateChecker = updateChecker
+                                            )
+                                        }
+                                    }
+                                )
+                                val pill by cloudVm.pillNotification.collectAsStateWithLifecycle()
 
-                    Crossfade(targetState = isLocked && identity != null, label = "lock_gate") { locked ->
+                                DigiChatNavGraph(
+                                    appVm = appVm,
+                                    cloudVm = cloudVm,
+                                    prefs = prefs,
+                                    isInitialized = isInitialized,
+                                    hasIdentity = identity != null,
+                                    pendingDeepLink = pendingInviteDeepLink,
+                                    onDeepLinkConsumed = { pendingInviteDeepLink = null },
+                                    onEmergencyLock = {
+                                        if (prefs.cloudPinHash.isNotBlank() || identity != null) {
+                                            emergencyLocked = true
+                                        } else {
+                                            cloudVm.showPill(
+                                                title = "Set a PIN first",
+                                                subtitle = "Open Security & App Lock to enable Emergency Lock",
+                                                emoji = "🔐",
+                                                accent = Color(0xFFF97316)
+                                            )
+                                        }
+                                    },
+                                    onRequireChatUnlock = { proceed ->
+                                        if (prefs.cloudPinHash.isBlank()) {
+                                            cloudVm.showPill("Set a PIN to protect locked chats", "Open Security & App Lock", "🔒", Color(0xFFF97316))
+                                            proceed()
+                                        } else {
+                                            pendingLockedChatNav = proceed
+                                        }
+                                    }
+                                )
+
+                                // Global Dynamic Notification Pill
+                                DynamicNotificationPill(
+                                    notification = pill,
+                                    onDismiss = cloudVm::dismissPill,
+                                    modifier = Modifier.align(Alignment.TopCenter)
+                                )
+                            }
+                        }
+                    }
+
+                    // Individual Chat Lock OR Emergency / Auto App Lock Overlay
+                    val showCloudLock = !showLaunchSplash && currentUser != null && (emergencyLocked || pendingLockedChatNav != null)
+                    Crossfade(targetState = showCloudLock, label = "cloud_lock_gate") { locked ->
+                        if (locked) {
+                            AppLockOverlay(
+                                biometricEnabled = prefs.cloudBiometricEnabled && appVm.canUseBiometrics(),
+                                errorText = cloudPinError,
+                                onVerifyPin = { pin ->
+                                    if (verifyCloudPin(pin)) {
+                                        cloudPinError = null
+                                        emergencyLocked = false
+                                        pendingLockedChatNav?.invoke()
+                                        pendingLockedChatNav = null
+                                    } else {
+                                        cloudPinError = "Incorrect PIN. Please try again."
+                                    }
+                                },
+                                onBiometricTrigger = { activity ->
+                                    appVm.appLockManager.promptBiometric(
+                                        activity = activity,
+                                        onSuccess = {
+                                            cloudPinError = null
+                                            emergencyLocked = false
+                                            pendingLockedChatNav?.invoke()
+                                            pendingLockedChatNav = null
+                                        },
+                                        onError = { /* allow PIN fallback */ }
+                                    )
+                                },
+                                onClearError = { cloudPinError = null }
+                            )
+                        }
+                    }
+
+                    // Legacy local vault lock overlay (only when legacy Room identity exists)
+                    Crossfade(
+                        targetState = !showLaunchSplash && !showCloudLock && currentUser != null && isLocked && identity != null,
+                        label = "lock_gate"
+                    ) { locked ->
                         if (locked) {
                             AppLockOverlay(
                                 biometricEnabled = identity?.biometricEnabled == true && appVm.canUseBiometrics(),
@@ -120,7 +331,7 @@ class MainActivity : FragmentActivity() {
                                     appVm.appLockManager.promptBiometric(
                                         activity = activity,
                                         onSuccess = { appVm.clearPinError() },
-                                        onError = { /* user can fall back to PIN */ }
+                                        onError = { /* allow PIN fallback */ }
                                     )
                                 },
                                 onClearError = { appVm.clearPinError() }
@@ -146,18 +357,47 @@ class MainActivity : FragmentActivity() {
             data.toString()
         } else null
     }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val clean = hex.trim()
+        if (clean.length % 2 != 0) return ByteArray(0)
+        return ByteArray(clean.length / 2) { i ->
+            clean.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    }
 }
 
 @Composable
 private fun DigiChatNavGraph(
     appVm: AppStateViewModel,
+    cloudVm: CloudChatViewModel,
+    prefs: AppPreferences,
     isInitialized: Boolean,
     hasIdentity: Boolean,
     pendingDeepLink: String?,
-    onDeepLinkConsumed: () -> Unit
+    onDeepLinkConsumed: () -> Unit,
+    onEmergencyLock: () -> Unit,
+    onRequireChatUnlock: (() -> Unit) -> Unit
 ) {
     val navController = rememberNavController()
-    val prefs by appVm.preferences.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { }
+    )
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         appVm.incomingCallEvent.collect { peerId ->
@@ -167,17 +407,29 @@ private fun DigiChatNavGraph(
         }
     }
 
+    val reduced = prefs.reducedMotionEnabled
     NavHost(
         navController = navController,
-        startDestination = DigiChatRoute.Splash
+        startDestination = DigiChatRoute.Home,
+        enterTransition = {
+            if (reduced) fadeIn(tween(120)) else slideInHorizontally(tween(260)) { it / 4 } + fadeIn(tween(260))
+        },
+        exitTransition = {
+            if (reduced) fadeOut(tween(100)) else slideOutHorizontally(tween(220)) { -it / 6 } + fadeOut(tween(220))
+        },
+        popEnterTransition = {
+            if (reduced) fadeIn(tween(120)) else slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(240))
+        },
+        popExitTransition = {
+            if (reduced) fadeOut(tween(100)) else slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(220))
+        }
     ) {
         composable<DigiChatRoute.Splash> {
             SplashScreen(
                 isInitialized = isInitialized,
                 hasIdentity = hasIdentity,
-                onNavigate = { exists ->
-                    val dest = if (exists) DigiChatRoute.Home else DigiChatRoute.Onboarding
-                    navController.navigate(dest) {
+                onNavigate = {
+                    navController.navigate(DigiChatRoute.Home) {
                         popUpTo(DigiChatRoute.Splash) { inclusive = true }
                     }
                 }
@@ -215,56 +467,152 @@ private fun DigiChatNavGraph(
         }
 
         composable<DigiChatRoute.Home> {
-            val vm: HomeViewModel = hiltViewModel()
-            val conversations by vm.activeConversations.collectAsStateWithLifecycle()
-            val archived by vm.archivedConversations.collectAsStateWithLifecycle()
-            val pending by vm.pendingIncomingContacts.collectAsStateWithLifecycle()
-            val callLogs by vm.callLogs.collectAsStateWithLifecycle()
-            val searchHits by vm.messageSearchResults.collectAsStateWithLifecycle()
-            val query by vm.searchQuery.collectAsStateWithLifecycle()
-            val sigState by vm.signalingState.collectAsStateWithLifecycle()
-            val offlineCount by vm.pendingOfflineCount.collectAsStateWithLifecycle()
-            val id by vm.identity.collectAsStateWithLifecycle()
+            val myProfile by cloudVm.myProfile.collectAsStateWithLifecycle()
+            val conversationsState by cloudVm.conversationsState.collectAsStateWithLifecycle()
+            val pendingPeer by cloudVm.pendingNewChatPeer.collectAsStateWithLifecycle()
+            val isLookingUpPeer by cloudVm.isLookingUpPeer.collectAsStateWithLifecycle()
+            val feedback by cloudVm.feedback.collectAsStateWithLifecycle()
+            val availableUpdate by cloudVm.availableUpdate.collectAsStateWithLifecycle()
+            val updateBannerDismissed by cloudVm.updateBannerDismissed.collectAsStateWithLifecycle()
 
             LaunchedEffect(pendingDeepLink) {
                 if (pendingDeepLink != null) {
-                    vm.addContactFromInviteLink(pendingDeepLink) { peerId ->
-                        navController.navigate(DigiChatRoute.Conversation(peerId))
-                    }
+                    val parsedId = Regex("DG-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", RegexOption.IGNORE_CASE)
+                        .find(pendingDeepLink)?.value?.uppercase()
+                    if (parsedId != null) cloudVm.lookupPeerForNewChat(parsedId)
                     onDeepLinkConsumed()
                 }
             }
 
-            HomeScreen(
-                conversations = conversations,
-                archivedCount = archived.size,
-                pendingRequests = pending,
-                callLogs = callLogs,
-                messageSearchResults = searchHits,
-                searchQuery = query,
-                signalingState = sigState,
-                pendingOfflineCount = offlineCount,
-                selfDisplayName = id?.displayName ?: "",
-                onSearchChange = vm::setSearchQuery,
-                onOpenConversation = { peerId -> navController.navigate(DigiChatRoute.Conversation(peerId)) },
-                onStartCall = { peerId -> navController.navigate(DigiChatRoute.VoiceCall(peerId, false)) },
-                onOpenAddContact = { navController.navigate(DigiChatRoute.AddContact) },
+            BaatChitCloudHomeScreen(
+                currentUserId = cloudVm.currentUserId,
+                preferences = prefs,
+                myProfile = myProfile,
+                conversationsState = conversationsState,
+                pendingNewChatPeer = pendingPeer,
+                isLookingUpPeer = isLookingUpPeer,
+                feedback = feedback,
+                availableUpdate = availableUpdate,
+                updateBannerDismissed = updateBannerDismissed,
+                onDismissUpdateBanner = cloudVm::dismissUpdateBanner,
+                onLookupPeer = cloudVm::lookupPeerForNewChat,
+                onClearPendingPeer = cloudVm::clearPendingNewChatPeer,
+                onStartChatWithRetention = { peer, days ->
+                    cloudVm.startConversationWithRetention(peer, days) { convId, peerUid, peerName, peerPubKey ->
+                        navController.navigate(
+                            DigiChatRoute.CloudConversationRoute(convId, peerUid, peerName, peerPubKey, days)
+                        )
+                    }
+                },
+                onOpenSelfChat = {
+                    cloudVm.openSelfChat { convId, myPubKey ->
+                        navController.navigate(
+                            DigiChatRoute.CloudConversationRoute(
+                                conversationId = convId,
+                                peerUid = cloudVm.currentUserId,
+                                peerName = "Notes to Self",
+                                peerPublicKeySpki = myPubKey,
+                                retentionDays = 60
+                            )
+                        )
+                    }
+                },
+                onOpenConversation = { conv ->
+                    val openAction = {
+                        navController.navigate(
+                            DigiChatRoute.CloudConversationRoute(
+                                conversationId = conv.id,
+                                peerUid = conv.peerUid(cloudVm.currentUserId),
+                                peerName = conv.peerDisplayName(cloudVm.currentUserId),
+                                peerPublicKeySpki = conv.peerPublicKey(cloudVm.currentUserId),
+                                retentionDays = conv.retentionDaysInt()
+                            )
+                        )
+                    }
+                    if (conv.id in prefs.lockedConversationIds) {
+                        onRequireChatUnlock(openAction)
+                    } else {
+                        openAction()
+                    }
+                },
+                onTogglePin = cloudVm::togglePinned,
+                onToggleArchive = cloudVm::toggleArchived,
+                onToggleLock = cloudVm::toggleLocked,
+                onMarkUnread = cloudVm::markUnread,
+                onEmergencyLock = onEmergencyLock,
+                onOpenProfileCustomization = { navController.navigate(DigiChatRoute.ProfileCustomization) },
                 onOpenQrScanner = { navController.navigate(DigiChatRoute.QrScanner) },
-                onOpenProfile = { navController.navigate(DigiChatRoute.UserProfile(null)) },
-                onOpenArchived = { navController.navigate(DigiChatRoute.ArchivedChats) },
-                onOpenPrivacyDashboard = { navController.navigate(DigiChatRoute.PrivacyDashboard) },
-                onOpenMediaGallery = { navController.navigate(DigiChatRoute.MediaDocuments(null)) },
-                onOpenSecuritySettings = { navController.navigate(DigiChatRoute.SecuritySettings) },
-                onOpenStorageSettings = { navController.navigate(DigiChatRoute.StorageManagement) },
-                onOpenAppearanceSettings = { navController.navigate(DigiChatRoute.AppearanceSettings) },
-                onOpenNetworkSettings = { navController.navigate(DigiChatRoute.NetworkSettings) },
-                onOpenAbout = { navController.navigate(DigiChatRoute.About) },
-                onTogglePin = vm::togglePinned,
-                onToggleArchive = vm::toggleArchived,
-                onToggleLock = vm::toggleChatLocked,
-                onDeleteConversation = vm::deleteConversation,
-                onAcceptPending = vm::acceptPendingContact,
-                onClearCallLogs = vm::clearCallLogs
+                onOpenAppearance = { navController.navigate(DigiChatRoute.AppearanceSettings) },
+                onOpenSecurity = { navController.navigate(DigiChatRoute.SecuritySettings) },
+                onOpenAboutAndUpdates = { navController.navigate(DigiChatRoute.About) },
+                onSignOut = { signOutBaatChit(credentialManager, scope) },
+                onClearFeedback = cloudVm::clearFeedback
+            )
+        }
+
+        composable<DigiChatRoute.CloudConversationRoute> { entry ->
+            val route = entry.toRoute<DigiChatRoute.CloudConversationRoute>()
+            val conversationsState by cloudVm.conversationsState.collectAsStateWithLifecycle()
+            val messagesState by cloudVm.activeMessagesState.collectAsStateWithLifecycle()
+            val burst by cloudVm.interactionBurst.collectAsStateWithLifecycle()
+            val feedback by cloudVm.feedback.collectAsStateWithLifecycle()
+
+            val liveConv = (conversationsState as? CloudUiState.Success)
+                ?.data?.firstOrNull { it.id == route.conversationId }
+            val liveRetentionDays = liveConv?.retentionDaysInt() ?: route.retentionDays
+            val livePeerPubKey = liveConv?.peerPublicKey(cloudVm.currentUserId)?.takeIf { it.isNotBlank() }
+                ?: route.peerPublicKeySpki
+            val livePeerName = liveConv?.peerDisplayName(cloudVm.currentUserId)?.takeIf { it.isNotBlank() }
+                ?: route.peerName
+
+            LaunchedEffect(route.conversationId, livePeerPubKey) {
+                if (livePeerPubKey.isNotBlank()) {
+                    cloudVm.openConversation(route.conversationId, route.peerUid, livePeerPubKey)
+                }
+            }
+
+            BaatChitCloudConversationScreen(
+                conversationId = route.conversationId,
+                peerUid = route.peerUid,
+                peerName = livePeerName,
+                peerPublicKeySpki = livePeerPubKey,
+                retentionDays = liveRetentionDays,
+                adaptiveChatColors = prefs.adaptiveChatColors,
+                isLocked = route.conversationId in prefs.lockedConversationIds,
+                wallpaperValue = prefs.wallpapersByConversation[route.conversationId],
+                interactionBurst = burst,
+                messagesState = messagesState,
+                feedback = feedback,
+                onOpen = { cloudVm.openConversation(route.conversationId, route.peerUid, livePeerPubKey) },
+                onClose = cloudVm::closeConversation,
+                onBack = { navController.popBackStack() },
+                onStartVoiceCall = { navController.navigate(DigiChatRoute.VoiceCall(route.peerUid, false)) },
+                onSendMessage = { text, replyToId, replyPreview ->
+                    cloudVm.sendText(text, liveRetentionDays, replyToId, replyPreview)
+                },
+                onSendInteraction = { item -> cloudVm.sendInteraction(item, liveRetentionDays) },
+                onToggleReaction = { msg, emoji -> cloudVm.toggleReaction(msg.raw, emoji) },
+                onUpdateRetentionDays = cloudVm::updateRetentionDays,
+                onEditMessage = cloudVm::editMessage,
+                onDeleteForEveryone = cloudVm::deleteMessageForEveryone,
+                onToggleLockChat = { cloudVm.toggleLocked(route.conversationId) },
+                onSetWallpaper = { value -> cloudVm.setWallpaper(route.conversationId, value) },
+                onClearBurst = cloudVm::clearInteractionBurst,
+                onClearFeedback = cloudVm::clearFeedback
+            )
+        }
+
+        composable<DigiChatRoute.ProfileCustomization> {
+            val myProfile by cloudVm.myProfile.collectAsStateWithLifecycle()
+            val settingsVm: SettingsViewModel = hiltViewModel()
+            ProfileCustomizationScreen(
+                currentName = myProfile?.displayName ?: "",
+                preferences = prefs,
+                onBack = { navController.popBackStack() },
+                onSave = { name, bio, mood, ring, avatar, customUri ->
+                    cloudVm.updateProfileCustomization(name, bio, mood, ring, avatar, customUri)
+                },
+                onSelectAppIcon = { variant -> settingsVm.setSelectedAppIcon(variant.id) }
             )
         }
 
@@ -281,6 +629,7 @@ private fun DigiChatNavGraph(
             val edit by vm.editingTarget.collectAsStateWithLifecycle()
             val recording by vm.isRecordingVoice.collectAsStateWithLifecycle()
             val playingId by vm.playingMessageId.collectAsStateWithLifecycle()
+            val voiceSpeed by vm.voicePlaybackSpeed.collectAsStateWithLifecycle()
             val banner by vm.statusBanner.collectAsStateWithLifecycle()
             val sigState by vm.signalingState.collectAsStateWithLifecycle()
 
@@ -321,7 +670,9 @@ private fun DigiChatNavGraph(
                 onDeleteMessage = vm::deleteMessage,
                 onSetDisappearing = vm::setDisappearingTimer,
                 onToggleVerify = vm::toggleVerifyPeer,
-                onClearBanner = vm::clearBanner
+                onClearBanner = vm::clearBanner,
+                voicePlaybackSpeed = voiceSpeed,
+                onCyclePlaybackSpeed = vm::cycleVoicePlaybackSpeed
             )
         }
 
@@ -329,7 +680,6 @@ private fun DigiChatNavGraph(
             val route = entry.toRoute<DigiChatRoute.VoiceCall>()
             val vm: VoiceCallViewModel = hiltViewModel()
             val callState by vm.callState.collectAsStateWithLifecycle()
-
             VoiceCallingScreen(
                 peerId = route.peerId,
                 isIncoming = route.isIncoming,
@@ -346,7 +696,6 @@ private fun DigiChatNavGraph(
             val route = entry.toRoute<DigiChatRoute.IncomingCall>()
             val vm: VoiceCallViewModel = hiltViewModel()
             val callState by vm.callState.collectAsStateWithLifecycle()
-
             IncomingCallScreen(
                 peerId = route.peerId,
                 peerName = callState.peerDisplayName,
@@ -367,7 +716,6 @@ private fun DigiChatNavGraph(
             val vm: HomeViewModel = hiltViewModel()
             val id by vm.identity.collectAsStateWithLifecycle()
             val feedback by vm.contactFeedback.collectAsStateWithLifecycle()
-
             AddContactScreen(
                 myInviteLink = vm.buildMyInviteLink(),
                 myUserId = id?.userId ?: "",
@@ -389,20 +737,19 @@ private fun DigiChatNavGraph(
         }
 
         composable<DigiChatRoute.QrScanner> {
-            val vm: HomeViewModel = hiltViewModel()
-            val id by vm.identity.collectAsStateWithLifecycle()
-
+            val myProfile by cloudVm.myProfile.collectAsStateWithLifecycle()
+            val myId = myProfile?.baatChitId ?: ""
+            val myLink = if (myId.isNotBlank()) "digichat://invite?id=$myId&pk=${myProfile?.publicKeySpki ?: ""}" else ""
             QrScannerScreen(
-                myInviteLink = vm.buildMyInviteLink(),
-                myUserId = id?.userId ?: "",
-                myFingerprint = id?.keyFingerprint ?: "",
+                myInviteLink = myLink,
+                myUserId = myId,
+                myFingerprint = myProfile?.keyFingerprint ?: "",
                 onBack = { navController.popBackStack() },
                 onScannedInvite = { raw ->
-                    vm.addContactFromInviteLink(raw) { addedId ->
-                        navController.navigate(DigiChatRoute.Conversation(addedId)) {
-                            popUpTo(DigiChatRoute.QrScanner) { inclusive = true }
-                        }
-                    }
+                    val parsedId = Regex("DG-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", RegexOption.IGNORE_CASE)
+                        .find(raw)?.value?.uppercase()
+                    navController.popBackStack()
+                    if (parsedId != null) cloudVm.lookupPeerForNewChat(parsedId)
                 }
             )
         }
@@ -414,7 +761,6 @@ private fun DigiChatNavGraph(
             val id by settingsVm.identity.collectAsStateWithLifecycle()
             val contacts by homeVm.allContacts.collectAsStateWithLifecycle()
             val peer = route.peerId?.let { pid -> contacts.firstOrNull { it.peerId == pid } }
-
             UserProfileScreen(
                 selfIdentity = id,
                 peerContact = peer,
@@ -429,20 +775,13 @@ private fun DigiChatNavGraph(
             val route = entry.toRoute<DigiChatRoute.MediaDocuments>()
             val vm: SettingsViewModel = hiltViewModel()
             val allMedia by vm.allMedia.collectAsStateWithLifecycle()
-            val scoped = if (route.conversationId != null) {
-                allMedia.filter { it.conversationId == route.conversationId }
-            } else allMedia
-
-            MediaDocumentsScreen(
-                attachments = scoped,
-                onBack = { navController.popBackStack() }
-            )
+            val scoped = if (route.conversationId != null) allMedia.filter { it.conversationId == route.conversationId } else allMedia
+            MediaDocumentsScreen(attachments = scoped, onBack = { navController.popBackStack() })
         }
 
         composable<DigiChatRoute.ArchivedChats> {
             val vm: HomeViewModel = hiltViewModel()
             val archived by vm.archivedConversations.collectAsStateWithLifecycle()
-
             ArchivedChatsScreen(
                 archived = archived,
                 onBack = { navController.popBackStack() },
@@ -457,7 +796,6 @@ private fun DigiChatNavGraph(
             val stats by vm.storageStats.collectAsStateWithLifecycle()
             val events by vm.auditEvents.collectAsStateWithLifecycle()
             val offline by vm.pendingOfflineCount.collectAsStateWithLifecycle()
-
             PrivacyDashboardScreen(
                 preferences = prefs,
                 identity = id,
@@ -473,7 +811,6 @@ private fun DigiChatNavGraph(
             val vm: SettingsViewModel = hiltViewModel()
             val id by vm.identity.collectAsStateWithLifecycle()
             val feedback by vm.feedback.collectAsStateWithLifecycle()
-
             SecuritySettingsScreen(
                 preferences = prefs,
                 identity = id,
@@ -487,13 +824,7 @@ private fun DigiChatNavGraph(
                 onSetAutoLockSeconds = vm::setAutoLockSeconds,
                 onChangePin = vm::changePin,
                 onExportBackup = vm::exportEncryptedBackup,
-                onWipeAll = {
-                    vm.wipeAllDataAndKeys {
-                        navController.navigate(DigiChatRoute.Onboarding) {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    }
-                },
+                onWipeAll = { vm.wipeAllDataAndKeys { signOutBaatChit(credentialManager, scope) } },
                 onClearFeedback = vm::clearFeedback
             )
         }
@@ -503,7 +834,6 @@ private fun DigiChatNavGraph(
             val stats by vm.storageStats.collectAsStateWithLifecycle()
             val total by vm.totalMessageCount.collectAsStateWithLifecycle()
             val feedback by vm.feedback.collectAsStateWithLifecycle()
-
             StorageManagementScreen(
                 stats = stats,
                 preferences = prefs,
@@ -522,7 +852,13 @@ private fun DigiChatNavGraph(
                 preferences = prefs,
                 onBack = { navController.popBackStack() },
                 onSelectTheme = vm::setThemeMode,
-                onToggleGlass = vm::setGlassEnabled
+                onToggleGlass = vm::setGlassEnabled,
+                onToggleReducedMotion = vm::setReducedMotion,
+                onToggleAdaptiveColors = vm::setAdaptiveChatColors,
+                onToggleBestAudio = vm::setBestAudioCalls,
+                onToggleAntiSpam = vm::setAntiSpamEnabled,
+                onSetNotificationSound = vm::setNotificationSound,
+                onOpenProfileCustomization = { navController.navigate(DigiChatRoute.ProfileCustomization) }
             )
         }
 
@@ -533,7 +869,6 @@ private fun DigiChatNavGraph(
             val probing by vm.isProbing.collectAsStateWithLifecycle()
             val probeResult by vm.probeResult.collectAsStateWithLifecycle()
             val feedback by vm.feedback.collectAsStateWithLifecycle()
-
             NetworkSettingsScreen(
                 preferences = prefs,
                 signalingState = sigState,
@@ -548,7 +883,19 @@ private fun DigiChatNavGraph(
         }
 
         composable<DigiChatRoute.About> {
-            AboutScreen(onBack = { navController.popBackStack() })
+            val vm: SettingsViewModel = hiltViewModel()
+            val latestRelease by vm.latestRelease.collectAsStateWithLifecycle()
+            val isCheckingUpdate by vm.isCheckingUpdate.collectAsStateWithLifecycle()
+            val updateStatus by vm.updateStatus.collectAsStateWithLifecycle()
+            AboutScreen(
+                preferences = prefs,
+                latestRelease = latestRelease,
+                isCheckingUpdate = isCheckingUpdate,
+                updateStatus = updateStatus,
+                onSetAutoCheck = vm::setAutoCheckUpdates,
+                onCheckUpdates = vm::checkForGithubUpdate,
+                onBack = { navController.popBackStack() }
+            )
         }
     }
 }

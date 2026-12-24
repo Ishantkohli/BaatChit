@@ -1,6 +1,7 @@
 package com.example.di
 
 import android.content.Context
+import com.example.R
 import com.example.data.local.AuditDao
 import com.example.data.local.CallLogDao
 import com.example.data.local.ContactDao
@@ -10,6 +11,7 @@ import com.example.data.local.IdentityDao
 import com.example.data.local.MediaDao
 import com.example.data.local.MessageDao
 import com.example.security.KeystoreManager
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -39,6 +41,14 @@ object AppModule {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket requires no read timeout
         .build()
+
+    @Provides
+    @Singleton
+    fun provideFirestore(
+        @ApplicationContext context: Context
+    ): FirebaseFirestore = FirebaseFirestore.getInstance(
+        context.getString(R.string.firestore_database_id)
+    )
 
     @Provides
     @Singleton

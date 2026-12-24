@@ -128,12 +128,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val clean = peerId.trim().uppercase()
             if (!PayloadValidator.isValidUserId(clean)) {
-                _contactFeedback.value = "Enter a valid DigiChat ID (DG-XXXX-XXXX-XXXX-XXXX)."
+                _contactFeedback.value = "Enter a valid BaatChit ID (DG-XXXX-XXXX-XXXX-XXXX)."
                 return@launch
             }
             val selfId = repository.getIdentity()?.userId
             if (clean == selfId) {
-                _contactFeedback.value = "You cannot add your own DigiChat ID."
+                _contactFeedback.value = "You cannot add your own BaatChit ID."
                 return@launch
             }
             runCatching {

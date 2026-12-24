@@ -14,6 +14,8 @@ import com.example.data.local.LocalIdentityEntity
 import com.example.data.local.MediaAttachmentEntity
 import com.example.data.local.SecurityAuditEventEntity
 import com.example.data.local.ThemeMode
+import com.example.data.remote.GitHubReleaseInfo
+import com.example.data.remote.GitHubUpdateChecker
 import com.example.data.repository.DigiChatRepository
 import com.example.network.ActiveCallState
 import com.example.network.CallPhase
@@ -107,7 +109,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesStore: AppPreferencesStore,
     private val signalingClient: SignalingClient,
     private val webRtcManager: WebRtcManager,
-    private val backupManager: EncryptedBackupManager
+    private val backupManager: EncryptedBackupManager,
+    private val updateChecker: GitHubUpdateChecker
 ) : ViewModel() {
 
     val identity: StateFlow<LocalIdentityEntity?> = repository.identity
@@ -143,6 +146,15 @@ class SettingsViewModel @Inject constructor(
     private val _isProbing = MutableStateFlow(false)
     val isProbing: StateFlow<Boolean> = _isProbing.asStateFlow()
 
+    private val _latestRelease = MutableStateFlow<GitHubReleaseInfo?>(null)
+    val latestRelease: StateFlow<GitHubReleaseInfo?> = _latestRelease.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateStatus = MutableStateFlow<String?>(null)
+    val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
+
     init {
         refreshStorageStats()
     }
@@ -153,22 +165,58 @@ class SettingsViewModel @Inject constructor(
 
     fun clearFeedback() { _feedback.value = null }
 
-    // Appearance
+    // Appearance & Personalization
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { preferencesStore.setThemeMode(mode) }
     fun setGlassEnabled(enabled: Boolean) = viewModelScope.launch { preferencesStore.setGlassEffectsEnabled(enabled) }
+    fun setReducedMotion(enabled: Boolean) = viewModelScope.launch { preferencesStore.setReducedMotionEnabled(enabled) }
+    fun setAdaptiveChatColors(enabled: Boolean) = viewModelScope.launch { preferencesStore.setAdaptiveChatColors(enabled) }
+    fun setSelectedAppIcon(iconId: String) = viewModelScope.launch { preferencesStore.setSelectedAppIcon(iconId) }
+    fun setNotificationSound(uri: String, title: String) = viewModelScope.launch { preferencesStore.setNotificationSound(uri, title) }
+    fun setBestAudioCalls(enabled: Boolean) = viewModelScope.launch { preferencesStore.setBestAudioQualityCalls(enabled) }
+    fun setAntiSpamEnabled(enabled: Boolean) = viewModelScope.launch { preferencesStore.setAntiSpamEnabled(enabled) }
 
     // Security & Privacy
     fun setScreenshotBlocked(blocked: Boolean) = viewModelScope.launch { preferencesStore.setScreenshotBlocked(blocked) }
     fun setHideInRecents(hide: Boolean) = viewModelScope.launch { preferencesStore.setHideInRecents(hide) }
     fun setHideNotificationPreviews(hide: Boolean) = viewModelScope.launch { preferencesStore.setHideNotificationPreviews(hide) }
     fun setIncognitoKeyboard(enabled: Boolean) = viewModelScope.launch { preferencesStore.setIncognitoKeyboard(enabled) }
-    fun setBiometricEnabled(enabled: Boolean) = viewModelScope.launch { repository.setBiometricEnabled(enabled) }
-    fun setAutoLockSeconds(seconds: Int) = viewModelScope.launch { repository.setAutoLockSeconds(seconds) }
+    fun setBiometricEnabled(enabled: Boolean) = viewModelScope.launch {
+        val lockMgr = com.example.security.AppLockManager(context)
+        if (enabled && !lockMgr.canUseBiometrics()) {
+            _feedback.value = "No fingerprint or face lock is enrolled on this device yet. Set one up in Android Settings first."
+            preferencesStore.setCloudBiometricEnabled(false)
+            return@launch
+        }
+        preferencesStore.setCloudBiometricEnabled(enabled)
+        runCatching { repository.setBiometricEnabled(enabled) }
+        _feedback.value = if (enabled) "Biometric unlock enabled." else "Biometric unlock disabled."
+    }
+    fun setAutoLockSeconds(seconds: Int) = viewModelScope.launch {
+        preferencesStore.setAutoLockSeconds(seconds)
+        runCatching { repository.setAutoLockSeconds(seconds) }
+        val label = when (seconds) {
+            0 -> "Immediately"
+            30 -> "30 seconds"
+            300 -> "5 minutes"
+            else -> "1 minute"
+        }
+        _feedback.value = "Auto-lock timeout set to: $label."
+    }
 
     fun changePin(newPin: String) {
         viewModelScope.launch {
-            runCatching { repository.updatePin(newPin) }
-                .onSuccess { _feedback.value = "App lock PIN updated." }
+            runCatching {
+                require(newPin.length in 4..8 && newPin.all { it.isDigit() }) { "PIN must be 4–8 digits." }
+                val salt = com.example.security.CryptoEngine.generateRandomBytes(16)
+                val hash = com.example.security.CryptoEngine.hashPin(newPin, salt)
+                preferencesStore.setCloudPin(
+                    hashHex = com.example.security.CryptoEngine.toHex(hash),
+                    saltHex = com.example.security.CryptoEngine.toHex(salt)
+                )
+                hash.fill(0)
+                runCatching { repository.updatePin(newPin) }
+            }
+                .onSuccess { _feedback.value = "App lock PIN updated (auto-lock & chat lock active)." }
                 .onFailure { _feedback.value = it.message ?: "Invalid PIN." }
         }
     }
@@ -223,7 +271,7 @@ class SettingsViewModel @Inject constructor(
                     putExtra(Intent.EXTRA_STREAM, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                context.startActivity(Intent.createChooser(share, "Save encrypted DigiChat backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                context.startActivity(Intent.createChooser(share, "Save encrypted BaatChit backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 repository.logAudit("BACKUP_EVENT", "Exported encrypted manual backup", "INFO")
             }.onSuccess {
                 _feedback.value = "Encrypted backup created for manual export."
@@ -277,6 +325,34 @@ class SettingsViewModel @Inject constructor(
             val result = signalingClient.probeHealth(url, allowLocal)
             _probeResult.value = result.getOrElse { "Failed: ${it.message}" }
             _isProbing.value = false
+        }
+    }
+
+    // GitHub Releases updates
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch {
+        preferencesStore.setAutoCheckUpdates(enabled)
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun checkForGithubUpdate(repoSlug: String = GitHubUpdateChecker.DEFAULT_GITHUB_REPO_SLUG) {
+        viewModelScope.launch {
+            val officialRepo = GitHubUpdateChecker.DEFAULT_GITHUB_REPO_SLUG
+            _isCheckingUpdate.value = true
+            _updateStatus.value = null
+            updateChecker.checkLatestRelease(officialRepo)
+                .onSuccess { info ->
+                    preferencesStore.setLastUpdateCheckMs(System.currentTimeMillis())
+                    _latestRelease.value = info
+                    _updateStatus.value = if (info.isNewer) {
+                        "New version ${info.tagName} is available!"
+                    } else {
+                        "You're up to date (latest: ${info.tagName})."
+                    }
+                }
+                .onFailure { err ->
+                    _updateStatus.value = err.message ?: "Update check failed."
+                }
+            _isCheckingUpdate.value = false
         }
     }
 }

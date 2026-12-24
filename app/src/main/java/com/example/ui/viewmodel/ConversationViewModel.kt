@@ -268,6 +268,19 @@ class ConversationViewModel @Inject constructor(
         _isRecordingVoice.value = false
     }
 
+    private val _voicePlaybackSpeed = MutableStateFlow(1.0f)
+    val voicePlaybackSpeed: StateFlow<Float> = _voicePlaybackSpeed.asStateFlow()
+
+    fun cycleVoicePlaybackSpeed() {
+        val next = when (_voicePlaybackSpeed.value) {
+            1.0f -> 1.5f
+            1.5f -> 2.0f
+            else -> 1.0f
+        }
+        _voicePlaybackSpeed.value = next
+        voiceNoteManager.setPlaybackSpeed(next)
+    }
+
     fun togglePlayVoiceNote(message: MessageEntity) {
         if (_playingMessageId.value == message.messageId) {
             voiceNoteManager.stopPlayback()
@@ -279,7 +292,7 @@ class ConversationViewModel @Inject constructor(
             val attachment = repository.getMediaAttachment(mediaId) ?: return@launch
             val decrypted = mediaVault.readDecryptedBytes(attachment.encryptedFileName) ?: return@launch
             _playingMessageId.value = message.messageId
-            voiceNoteManager.playDecryptedBytes(decrypted) {
+            voiceNoteManager.playDecryptedBytes(decrypted, _voicePlaybackSpeed.value) {
                 _playingMessageId.value = null
             }
         }

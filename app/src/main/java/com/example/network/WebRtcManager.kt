@@ -147,6 +147,7 @@ class WebRtcManager @Inject constructor(
         val audioModule = JavaAudioDeviceModule.builder(context)
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
+            .setUseStereoOutput(true)
             .createAudioDeviceModule()
 
         peerConnectionFactory = PeerConnectionFactory.builder()
@@ -156,6 +157,22 @@ class WebRtcManager @Inject constructor(
             .createPeerConnectionFactory()
         audioModule.release()
         initialized = true
+    }
+
+    /**
+     * Enhances SDP Opus codec parameters for crystal-clear HD voice calling:
+     * 96 kbps target bitrate, in-band FEC for packet-loss recovery, and disabled DTX clipping.
+     */
+    fun enhanceOpusAudioSdp(rawSdp: String): String {
+        val opusPayload = Regex("a=rtpmap:(\\d+) opus/48000/2", RegexOption.IGNORE_CASE)
+            .find(rawSdp)?.groupValues?.get(1) ?: return rawSdp
+        val fmtpRegex = Regex("(a=fmtp:$opusPayload )([^\r\n]+)")
+        val targetParams = "minptime=10;useinbandfec=1;usedtx=0;maxaveragebitrate=96000;stereo=0;sprop-stereo=0"
+        return if (fmtpRegex.containsMatchIn(rawSdp)) {
+            fmtpRegex.replace(rawSdp) { m -> "${m.groupValues[1]}${m.groupValues[2]};$targetParams" }
+        } else {
+            rawSdp.replace("a=rtpmap:$opusPayload opus/48000/2", "a=rtpmap:$opusPayload opus/48000/2\r\na=fmtp:$opusPayload $targetParams")
+        }
     }
 
     fun startSignalingIfConfigured(prefs: AppPreferences, userId: String, publicKeySpki: String) {
@@ -293,13 +310,15 @@ class WebRtcManager @Inject constructor(
             val pc = getOrCreatePeerConnection(peerId, attachAudio = true, createDataChannel = true)
             pc?.createOffer(object : SimpleSdpObserver() {
                 override fun onCreateSuccess(desc: SessionDescription) {
-                    pc.setLocalDescription(SimpleSdpObserver(), desc)
+                    val hdSdp = if (currentPrefs.bestAudioQualityCalls) enhanceOpusAudioSdp(desc.description) else desc.description
+                    val tuned = SessionDescription(desc.type, hdSdp)
+                    pc.setLocalDescription(SimpleSdpObserver(), tuned)
                     signalingClient.sendEnvelope(
                         SignalEnvelope(
                             type = "offer",
                             from = self.userId,
                             to = peerId,
-                            payload = desc.description,
+                            payload = tuned.description,
                             publicKey = self.publicKeySpki,
                             displayName = self.displayName
                         )
@@ -318,13 +337,15 @@ class WebRtcManager @Inject constructor(
             _callState.value = _callState.value.copy(phase = CallPhase.CONNECTING)
             pc.createAnswer(object : SimpleSdpObserver() {
                 override fun onCreateSuccess(desc: SessionDescription) {
-                    pc.setLocalDescription(SimpleSdpObserver(), desc)
+                    val hdSdp = if (currentPrefs.bestAudioQualityCalls) enhanceOpusAudioSdp(desc.description) else desc.description
+                    val tuned = SessionDescription(desc.type, hdSdp)
+                    pc.setLocalDescription(SimpleSdpObserver(), tuned)
                     signalingClient.sendEnvelope(
                         SignalEnvelope(
                             type = "answer",
                             from = self.userId,
                             to = peerId,
-                            payload = desc.description,
+                            payload = tuned.description,
                             publicKey = self.publicKeySpki
                         )
                     )
@@ -665,6 +686,8 @@ class WebRtcManager @Inject constructor(
                 mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
                 mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
                 mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googTypingNoiseDetection", "true"))
+                mandatory.add(MediaConstraints.KeyValuePair("googAudioMirroring", "false"))
             }
             localAudioSource = factory.createAudioSource(constraints)
             localAudioTrack = factory.createAudioTrack("digichat-audio", localAudioSource)

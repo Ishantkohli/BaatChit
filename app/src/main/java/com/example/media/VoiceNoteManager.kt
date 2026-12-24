@@ -84,7 +84,11 @@ class VoiceNoteManager @Inject constructor(
         tempRecordFile = null
     }
 
-    fun playDecryptedBytes(bytes: ByteArray, onComplete: () -> Unit) {
+    fun playDecryptedBytes(
+        bytes: ByteArray,
+        playbackSpeed: Float = 1.0f,
+        onComplete: () -> Unit
+    ) {
         stopPlayback()
         try {
             val file = File(context.cacheDir, "play_${UUID.randomUUID()}.m4a")
@@ -97,11 +101,26 @@ class VoiceNoteManager @Inject constructor(
                     onComplete()
                 }
                 prepare()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && playbackSpeed != 1.0f) {
+                    runCatching {
+                        playbackParams = playbackParams.setSpeed(playbackSpeed.coerceIn(0.75f, 2.5f))
+                    }
+                }
                 start()
             }
         } catch (_: Exception) {
             stopPlayback()
             onComplete()
+        }
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            player?.let { p ->
+                runCatching {
+                    p.playbackParams = p.playbackParams.setSpeed(speed.coerceIn(0.75f, 2.5f))
+                }
+            }
         }
     }
 

@@ -92,6 +92,7 @@ val DigiChatShapes = Shapes(
 data class DigiChatExtendedColors(
     val isDark: Boolean,
     val glassEnabled: Boolean,
+    val reducedMotion: Boolean,
     val glassSurface: Color,
     val glassBorder: Color,
     val outgoingBubble: Color,
@@ -108,6 +109,7 @@ val LocalDigiChatColors = staticCompositionLocalOf {
     DigiChatExtendedColors(
         isDark = true,
         glassEnabled = true,
+        reducedMotion = false,
         glassSurface = Color(0xCC1C242D),
         glassBorder = Color(0x557DD3FC),
         outgoingBubble = Color(0xFF12374C),
@@ -125,6 +127,7 @@ val LocalDigiChatColors = staticCompositionLocalOf {
 fun DigiChatTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM_ADAPTIVE,
     glassEnabled: Boolean = true,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -145,6 +148,7 @@ fun DigiChatTheme(
         !useDark -> DigiChatExtendedColors(
             isDark = false,
             glassEnabled = glassEnabled,
+            reducedMotion = reducedMotion,
             glassSurface = Color(0xD9FFFFFF),
             glassBorder = Color(0xFFD5E0EA),
             outgoingBubble = Color(0xFF1E4E68),
@@ -159,11 +163,12 @@ fun DigiChatTheme(
         themeMode == ThemeMode.AMOLED -> DigiChatExtendedColors(
             isDark = true,
             glassEnabled = glassEnabled,
-            glassSurface = Color(0xCC0D1216),
-            glassBorder = Color(0x4422D3EE),
-            outgoingBubble = Color(0xFF0C3B44),
+            reducedMotion = reducedMotion,
+            glassSurface = Color(0xCC06090D),
+            glassBorder = Color(0x5522D3EE),
+            outgoingBubble = Color(0xFF093640),
             onOutgoingBubble = Color(0xFFECF2F7),
-            incomingBubble = Color(0xFF12171C),
+            incomingBubble = Color(0xFF0D1116),
             onIncomingBubble = Color(0xFFECF2F7),
             verified = VerifiedEmeraldDark,
             warning = WarningAmberDark,
@@ -173,8 +178,9 @@ fun DigiChatTheme(
         else -> DigiChatExtendedColors(
             isDark = true,
             glassEnabled = glassEnabled,
+            reducedMotion = reducedMotion,
             glassSurface = Color(0xCC182028),
-            glassBorder = Color(0x407DD3FC),
+            glassBorder = Color(0x457DD3FC),
             outgoingBubble = Color(0xFF12374C),
             onOutgoingBubble = Color(0xFFECF2F7),
             incomingBubble = Color(0xFF1A222B),

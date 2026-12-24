@@ -135,7 +135,9 @@ fun ConversationScreen(
     onDeleteMessage: (String, Boolean) -> Unit,
     onSetDisappearing: (Int) -> Unit,
     onToggleVerify: () -> Unit,
-    onClearBanner: () -> Unit
+    onClearBanner: () -> Unit,
+    voicePlaybackSpeed: Float = 1.0f,
+    onCyclePlaybackSpeed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val ext = LocalDigiChatColors.current
@@ -394,8 +396,10 @@ fun ConversationScreen(
                         isMine = isMine,
                         reactions = reactions,
                         isPlaying = playingMessageId == msg.messageId,
+                        voicePlaybackSpeed = voicePlaybackSpeed,
                         onLongClick = { selectedMessage = msg },
                         onPlayVoice = { onTogglePlayVoice(msg) },
+                        onCyclePlaybackSpeed = onCyclePlaybackSpeed,
                         onReactionTap = { emoji -> onToggleReaction(msg.messageId, emoji) }
                     )
                 }
@@ -629,8 +633,10 @@ private fun MessageBubble(
     isMine: Boolean,
     reactions: Map<String, List<String>>,
     isPlaying: Boolean,
+    voicePlaybackSpeed: Float,
     onLongClick: () -> Unit,
     onPlayVoice: () -> Unit,
+    onCyclePlaybackSpeed: () -> Unit,
     onReactionTap: (String) -> Unit
 ) {
     val ext = LocalDigiChatColors.current
@@ -680,12 +686,30 @@ private fun MessageBubble(
                         Text("Message deleted", style = MaterialTheme.typography.bodyMedium, fontStyle = FontStyle.Italic, color = textColor.copy(alpha = 0.6f))
                     }
                     message.type == MessageEntity.TYPE_VOICE -> {
+                        val speedLabel = when (voicePlaybackSpeed) {
+                            1.5f -> "1.5×"
+                            2.0f -> "2×"
+                            else -> "1×"
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             IconButton(onClick = onPlayVoice) {
                                 Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play voice message", tint = textColor)
                             }
-                            AnimatedVoiceWaveform(isActive = isPlaying, barColor = textColor, barCount = 16, modifier = Modifier.width(120.dp).height(28.dp))
-                            Text(message.bodyText.substringAfter("· ", "Voice"), style = MaterialTheme.typography.labelSmall, color = textColor.copy(alpha = 0.85f))
+                            AnimatedVoiceWaveform(isActive = isPlaying, barColor = textColor, barCount = 14, modifier = Modifier.width(104.dp).height(28.dp))
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = onCyclePlaybackSpeed,
+                                modifier = Modifier.testTag("voice_speed_chip")
+                            ) {
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                     else -> {
