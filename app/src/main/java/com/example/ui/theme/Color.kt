@@ -1,0 +1,61 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// ── Crisp Light Palette (Slate Accents — Light Default) ──────────────────────
+val LightBackground = Color(0xFFF5F7FA)
+val LightSurface = Color(0xFFFFFFFF)
+val LightSurfaceVariant = Color(0xFFE9EFF5)
+val LightSurfaceContainer = Color(0xFFEDF2F7)
+val LightSurfaceContainerHigh = Color(0xFFE3EAF2)
+val LightPrimary = Color(0xFF1E4E68)
+val LightOnPrimary = Color(0xFFFFFFFF)
+val LightPrimaryContainer = Color(0xFFD5E9F4)
+val LightOnPrimaryContainer = Color(0xFF0A2A3B)
+val LightSecondary = Color(0xFF0E7490)
+val LightOnSecondary = Color(0xFFFFFFFF)
+val LightSecondaryContainer = Color(0xFFCFFAFE)
+val LightOnSecondaryContainer = Color(0xFF083344)
+val LightTertiary = Color(0xFF334155)
+val LightOnBackground = Color(0xFF0F172A)
+val LightOnSurface = Color(0xFF0F172A)
+val LightOnSurfaceVariant = Color(0xFF475569)
+val LightOutline = Color(0xFFCBD5E1)
+val LightOutlineVariant = Color(0xFFE2E8F0)
+
+// ── Deep Graphite Dark Palette (Ice-Blue Accents — Dark Default) ────────────
+val DarkBackground = Color(0xFF0E1216)
+val DarkSurface = Color(0xFF141A20)
+val DarkSurfaceVariant = Color(0xFF1C242D)
+val DarkSurfaceContainer = Color(0xFF182028)
+val DarkSurfaceContainerHigh = Color(0xFF202A34)
+val DarkPrimary = Color(0xFF7DD3FC)
+val DarkOnPrimary = Color(0xFF062536)
+val DarkPrimaryContainer = Color(0xFF12374C)
+val DarkOnPrimaryContainer = Color(0xFFD8F2FF)
+val DarkSecondary = Color(0xFF22D3EE)
+val DarkOnSecondary = Color(0xFF04262C)
+val DarkSecondaryContainer = Color(0xFF0C3B44)
+val DarkOnSecondaryContainer = Color(0xFFCFFAFE)
+val DarkTertiary = Color(0xFF94A3B8)
+val DarkOnBackground = Color(0xFFECF2F7)
+val DarkOnSurface = Color(0xFFECF2F7)
+val DarkOnSurfaceVariant = Color(0xFF8EA0B2)
+val DarkOutline = Color(0xFF2E3B47)
+val DarkOutlineVariant = Color(0xFF212C36)
+
+// ── AMOLED Pure Black Palette (Optional Cyan Accents) ───────────────────────
+val AmoledBackground = Color(0xFF000000)
+val AmoledSurface = Color(0xFF0A0D10)
+val AmoledSurfaceVariant = Color(0xFF141A20)
+val AmoledSurfaceContainer = Color(0xFF0D1216)
+val AmoledSurfaceContainerHigh = Color(0xFF182028)
+
+// ── Semantic Status Colors ──────────────────────────────────────────────────
+val VerifiedEmerald = Color(0xFF0D9488)
+val VerifiedEmeraldDark = Color(0xFF2DD4BF)
+val WarningAmber = Color(0xFFD97706)
+val WarningAmberDark = Color(0xFFFBBF24)
+val DangerCrimson = Color(0xFFDC2626)
+val DangerCrimsonDark = Color(0xFFF87171)
+val OnlineGlow = Color(0xFF10B981)

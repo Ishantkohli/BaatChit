@@ -1,0 +1,6 @@
+{
+  "name": "DigiChat",
+  "description": "Privacy-first peer-to-peer encrypted messaging and voice calling with SQLCipher local storage, WebRTC, and standalone Ktor signaling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
